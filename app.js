@@ -1470,10 +1470,14 @@ function farmToCupArticleMarkup(){
   </article>`;
 }
 
-function getJournalComments(){return readJournalStore('kn_journal_comments',{});}
+// Shared guest comments. Like and Save remain local until their own database integration.
+const journalCommentsCache = Object.create(null);
+const journalCommentsLoadState = Object.create(null);
+
 function journalEngagementMarkup(key){
- const likes=getJournalLikes();const saves=getJournalSaves();const comments=getJournalComments();
- const liked=likes.includes(key),saved=saves.includes(key),count=Array.isArray(comments[key])?comments[key].length:0;
+ const likes=getJournalLikes();const saves=getJournalSaves();
+ const count=Array.isArray(journalCommentsCache[key])?journalCommentsCache[key].length:0;
+ const liked=likes.includes(key),saved=saves.includes(key);
  return `<section class="journal-engagement" data-journal-social="${key}" aria-label="Article actions">
   <div class="journal-engagement-actions">
    <button type="button" class="journal-social-btn ${liked?'is-active':''}" data-journal-action="like" data-journal-key="${key}" aria-pressed="${liked}"><span aria-hidden="true">${liked?'♥':'♡'}</span> Like <b data-journal-like-count="${key}">${liked?1:0}</b></button>
@@ -1487,23 +1491,52 @@ function journalCommentsMarkup(key){
  return `<section class="journal-comments" id="journal-comments-${key}" data-journal-comments="${key}">
   <div class="journal-comments-heading"><span class="eyebrow">JOIN THE CONVERSATION</span><h3>Share Your Coffee Thoughts.</h3><p>Bagikan pengalaman, pertanyaan, atau origin favoritmu. Jaga percakapan tetap ramah dan relevan dengan kopi.</p></div>
   <form class="journal-comment-form" data-journal-comment-form="${key}">
-   <label><span>YOUR NAME</span><input name="author" type="text" maxlength="40" placeholder="Nama kamu (opsional)"></label>
+   <label><span>YOUR NAME</span><input name="author" type="text" minlength="2" maxlength="60" required placeholder="Nama kamu"></label>
    <label class="journal-comment-message"><span>YOUR COMMENT</span><textarea name="comment" rows="3" maxlength="500" required placeholder="Tulis komentar hingga 500 karakter..."></textarea></label>
-   <div class="journal-comment-form-footer"><small>Maksimal 500 karakter. Komentar disimpan pada browser ini.</small><button class="btn" type="submit">POST COMMENT →</button></div>
+   <div class="journal-comment-form-footer"><small>Komentar akan ditinjau moderator sebelum ditampilkan.</small><button class="btn" type="submit">POST COMMENT →</button></div>
   </form>
   <div class="journal-comments-list" data-journal-comments-list="${key}" aria-live="polite"></div>
-  <p class="journal-storage-note">Catatan: Like, Save, dan komentar saat ini tersimpan secara lokal di browser/perangkat ini. Interaksi belum dibagikan ke pengunjung lain karena belum terhubung ke database komunitas.</p>
+  <p class="journal-storage-note">Komentar yang disetujui akan tampil untuk semua pembaca. Like dan Save masih tersimpan di browser ini.</p>
  </section>`;
 }
 function renderJournalSocial(key){
- const likes=getJournalLikes(),saves=getJournalSaves(),comments=getJournalComments();
- const liked=likes.includes(key),saved=saves.includes(key),items=Array.isArray(comments[key])?comments[key]:[];
+ const likes=getJournalLikes(),saves=getJournalSaves();
+ const liked=likes.includes(key),saved=saves.includes(key);
+ const items=Array.isArray(journalCommentsCache[key])?journalCommentsCache[key]:[];
  document.querySelectorAll(`[data-journal-social="${key}"] [data-journal-action="like"]`).forEach(btn=>{btn.classList.toggle('is-active',liked);btn.setAttribute('aria-pressed',String(liked));const icon=btn.querySelector('span');if(icon)icon.textContent=liked?'♥':'♡';});
  document.querySelectorAll(`[data-journal-social="${key}"] [data-journal-action="save"]`).forEach(btn=>{btn.classList.toggle('is-active',saved);btn.setAttribute('aria-pressed',String(saved));const icon=btn.querySelector('span');if(icon)icon.textContent=saved?'▣':'▱';const label=Array.from(btn.childNodes).find(n=>n.nodeType===Node.TEXT_NODE);if(label)label.textContent=saved?' Saved':' Save';});
  document.querySelectorAll(`[data-journal-like-count="${key}"]`).forEach(el=>el.textContent=liked?'1':'0');
  document.querySelectorAll(`[data-journal-comment-count="${key}"]`).forEach(el=>el.textContent=String(items.length));
  const list=document.querySelector(`[data-journal-comments-list="${key}"]`);
- if(list){list.innerHTML=items.length?items.slice().reverse().map(item=>`<article class="journal-comment"><div class="journal-comment-avatar">${esc((item.author||'P').trim().charAt(0).toUpperCase()||'P')}</div><div class="journal-comment-body"><div class="journal-comment-meta"><strong>${esc(item.author||'Pembaca')}</strong><time>${esc(item.dateLabel||'Baru saja')}</time></div><p>${esc(item.text||'')}</p></div></article>`).join(''):'<p class="journal-no-comments">Belum ada komentar. Jadilah pembaca pertama yang memulai percakapan.</p>';}
+ if(list){
+  if(journalCommentsLoadState[key]==='loading')list.innerHTML='<p class="journal-no-comments">Memuat komentar...</p>';
+  else if(journalCommentsLoadState[key]==='error')list.innerHTML='<p class="journal-no-comments">Komentar belum dapat dimuat. Silakan coba lagi nanti.</p>';
+  else list.innerHTML=items.length?items.map(item=>`<article class="journal-comment"><div class="journal-comment-avatar">${esc((item.author||'P').trim().charAt(0).toUpperCase()||'P')}</div><div class="journal-comment-body"><div class="journal-comment-meta"><strong>${esc(item.author||'Pembaca')}</strong><time>${esc(item.dateLabel||'Baru saja')}</time></div><p>${esc(item.text||'')}</p></div></article>`).join(''):'<p class="journal-no-comments">Belum ada komentar yang dipublikasikan. Jadilah pembaca pertama yang memulai percakapan.</p>';
+ }
+}
+async function loadJournalComments(key){
+ journalCommentsLoadState[key]='loading';
+ renderJournalSocial(key);
+ try{
+  const {data,error}=await supabaseClient
+   .from('article_comments')
+   .select('id,author_name,body,created_at')
+   .eq('article_slug',key)
+   .eq('status','published')
+   .order('created_at',{ascending:true});
+  if(error)throw error;
+  journalCommentsCache[key]=(data||[]).map(row=>({
+   author:row.author_name||'Pembaca',
+   text:row.body||'',
+   dateLabel:row.created_at?new Date(row.created_at).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'}):'Baru saja'
+  }));
+  journalCommentsLoadState[key]='loaded';
+  renderJournalSocial(key);
+ }catch(error){
+  console.error('Could not load Journal comments:',error);
+  journalCommentsLoadState[key]='error';
+  renderJournalSocial(key);
+ }
 }
 function attachJournalEngagement(key){
  const host=document.getElementById('journalModalContent');if(!host)return;
@@ -1518,6 +1551,7 @@ function attachJournalEngagement(key){
   else article.insertAdjacentHTML('beforeend',journalCommentsMarkup(key));
  }
  renderJournalSocial(key);
+ loadJournalComments(key);
 }
 function toggleJournalLike(key){
  const likes=getJournalLikes();const index=likes.indexOf(key);if(index>=0)likes.splice(index,1);else likes.push(key);writeJournalStore('kn_journal_likes',likes);renderJournalSocial(key);
@@ -1527,13 +1561,44 @@ function toggleJournalSave(key){
  const saves=getJournalSaves();const index=saves.indexOf(key);if(index>=0)saves.splice(index,1);else saves.push(key);writeJournalStore('kn_journal_saves',saves);renderJournalSocial(key);
  const feedback=document.querySelector(`[data-journal-feedback="${key}"]`);if(feedback)feedback.textContent=saves.includes(key)?'Artikel disimpan di browser ini.':'Artikel dihapus dari simpanan.';
 }
-function postJournalComment(form){
- const key=form.dataset.journalCommentForm;const data=new FormData(form);const text=String(data.get('comment')||'').trim();const author=String(data.get('author')||'').trim().slice(0,40)||'Pembaca';
- if(!text)return;
- const comments=getJournalComments();if(!Array.isArray(comments[key]))comments[key]=[];
- comments[key].push({author,text,createdAt:new Date().toISOString(),dateLabel:new Date().toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'})});
- writeJournalStore('kn_journal_comments',comments);form.reset();renderJournalSocial(key);
- const feedback=document.querySelector(`[data-journal-feedback="${key}"]`);if(feedback)feedback.textContent='Komentar tersimpan di browser ini.';
+async function postJournalComment(form){
+ const key=form.dataset.journalCommentForm;
+ const data=new FormData(form);
+ const text=String(data.get('comment')||'').trim();
+ const author=String(data.get('author')||'').trim().slice(0,60);
+ const feedback=document.querySelector(`[data-journal-feedback="${key}"]`);
+ const button=form.querySelector('button[type="submit"]');
+ if(author.length<2){
+  if(feedback)feedback.textContent='Nama wajib diisi (minimal 2 karakter).';
+  form.querySelector('[name="author"]')?.focus();
+  return;
+ }
+ if(!text||text.length>500){
+  if(feedback)feedback.textContent='Komentar wajib diisi dan maksimal 500 karakter.';
+  form.querySelector('[name="comment"]')?.focus();
+  return;
+ }
+ if(button)button.disabled=true;
+ if(feedback)feedback.textContent='Mengirim komentar...';
+ try{
+  const {error}=await supabaseClient.from('article_comments').insert({
+   article_slug:key,
+   author_type:'community',
+   user_id:null,
+   parent_comment_id:null,
+   author_name:author,
+   body:text,
+   status:'pending'
+  });
+  if(error)throw error;
+  form.reset();
+  if(feedback)feedback.textContent='Terima kasih! Komentar berhasil dikirim dan menunggu moderasi sebelum ditampilkan.';
+ }catch(error){
+  console.error('Could not submit Journal comment:',error);
+  if(feedback)feedback.textContent='Komentar belum berhasil dikirim. Silakan coba lagi.';
+ }finally{
+  if(button)button.disabled=false;
+ }
 }
 
 let journalReturnFocus=null;
@@ -1964,9 +2029,9 @@ document.addEventListener('click',function(e){
   if(section){section.scrollIntoView({behavior:'smooth',block:'start'});section.querySelector('textarea')?.focus({preventScroll:true});}
  }
 });
-document.addEventListener('submit',function(e){
+document.addEventListener('submit',async function(e){
  const form=e.target.closest('[data-journal-comment-form]');if(!form)return;
- e.preventDefault();e.stopPropagation();postJournalComment(form);
+ e.preventDefault();e.stopPropagation();await postJournalComment(form);
 });
 
 // Robust interaction layer for dynamically rendered controls.

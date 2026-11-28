@@ -359,7 +359,17 @@ const PRODUCT_PHOTO_BY_NAME = {
   "Halmahera": "assets/photos/products/arabica/halmahera.jpg"
 };
 
+const SEASONAL_PHOTO_BY_NAME = {
+  "Kerinci Mossto": "assets/photos/products/seasonal/seasonal-kerinci-mossto.webp",
+  "Palasari Anaerobic": "assets/photos/products/seasonal/seasonal-palasari-anaerobic.webp",
+  "Manglayang Strong Wine": "assets/photos/products/seasonal/seasonal-manglayang-strong-wine.webp",
+  "Kaliangkrik Anaerobic": "assets/photos/products/seasonal/seasonal-kaliangkrik-anaerobic.webp",
+  "Ijen CM": "assets/photos/products/seasonal/seasonal-ijen-cm.webp"
+};
+
 function productArt(p){
+ const seasonalPhoto=SEASONAL_PHOTO_BY_NAME[p?.name];
+ if(seasonalPhoto)return seasonalPhoto;
  const productPhoto=PRODUCT_PHOTO_BY_NAME[p?.name];
  if(productPhoto)return productPhoto;
  const palettes={"Sumatera":["#24342b","#b08a4a"],"Jawa Barat":["#4a3325","#c89a58"],"Jawa Tengah":["#171512","#b08a4a"],"Jawa Timur":["#5a3b28","#d0a66a"],"Indonesia Timur":["#24342b","#d1aa70"]};

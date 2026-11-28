@@ -1,3 +1,14 @@
+
+// KENANGAN KOPI NUSANTARA — SUPABASE CLIENT
+const SUPABASE_URL = "https://zvpcgwzjitismkldcufk.supabase.co";
+
+const SUPABASE_PUBLISHABLE_KEY =
+  "sb_publishable_zt0UfGiNvRM1YJxmGxAuWg_YxE8iO6Q";
+
+const supabaseClient = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_PUBLISHABLE_KEY
+);
 const REGION_ART={
 "Sumatera":"assets/photos/origins/v54-sumatera.jpg","Jawa Barat":"assets/photos/origins/v54-jawa-barat.jpg","Jawa Tengah":"assets/photos/origins/v52-jawa-tengah.jpg","Jawa Timur":"assets/photos/origins/v54-jawa-timur.jpg","Indonesia Timur":"assets/photos/origins/v54-indonesia-timur.jpg"
 };

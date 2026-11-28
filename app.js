@@ -1584,7 +1584,7 @@ async function postJournalComment(form){
  try{
   const {error}=await supabaseClient.from('article_comments').insert({
    article_slug:key,
-   author_type:'guest',
+   author_type:'community',
    user_id:null,
    parent_comment_id:null,
    author_name:author,

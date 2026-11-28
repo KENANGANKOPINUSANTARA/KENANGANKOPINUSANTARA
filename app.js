@@ -1493,7 +1493,8 @@ function journalCommentsMarkup(key){
   <form class="journal-comment-form" data-journal-comment-form="${key}">
    <label><span>YOUR NAME</span><input name="author" type="text" minlength="2" maxlength="60" required placeholder="Nama kamu"></label>
    <label class="journal-comment-message"><span>YOUR COMMENT</span><textarea name="comment" rows="3" maxlength="500" required placeholder="Tulis komentar hingga 500 karakter..."></textarea></label>
-   <div class="journal-comment-form-footer"><small>Komentar akan ditinjau moderator sebelum ditampilkan.</small><button class="btn" type="submit">POST COMMENT →</button></div>
+   <div class="journal-comment-form-footer"><small>Komentar akan ditinjau moderator sebelum ditampilkan.</small><button class="btn" type="submit" onclick="postJournalComment(this.form); return false;">POST COMMENT →</button></div>
+  <p class="journal-comment-submit-feedback" data-journal-submit-feedback="${key}" aria-live="polite"></p>
   </form>
   <div class="journal-comments-list" data-journal-comments-list="${key}" aria-live="polite"></div>
   <p class="journal-storage-note">Komentar yang disetujui akan tampil untuk semua pembaca. Like dan Save masih tersimpan di browser ini.</p>
@@ -1566,7 +1567,7 @@ async function postJournalComment(form){
  const data=new FormData(form);
  const text=String(data.get('comment')||'').trim();
  const author=String(data.get('author')||'').trim().slice(0,60);
- const feedback=document.querySelector(`[data-journal-feedback="${key}"]`);
+ const feedback=form.querySelector('[data-journal-submit-feedback]') || document.querySelector(`[data-journal-feedback="${key}"]`);
  const button=form.querySelector('button[type="submit"]');
  if(author.length<2){
   if(feedback)feedback.textContent='Nama wajib diisi (minimal 2 karakter).';
@@ -1592,10 +1593,10 @@ async function postJournalComment(form){
   });
   if(error)throw error;
   form.reset();
-  if(feedback)feedback.textContent='Terima kasih! Komentar berhasil dikirim dan menunggu moderasi sebelum ditampilkan.';
+  if(feedback)feedback.textContent='Berhasil dikirim! Komentar menunggu moderasi sebelum ditampilkan.';
  }catch(error){
   console.error('Could not submit Journal comment:',error);
-  if(feedback)feedback.textContent='Komentar belum berhasil dikirim. Silakan coba lagi.';
+  if(feedback)feedback.textContent=`Gagal mengirim komentar: ${error?.message||'Periksa koneksi dan coba lagi.'}`;
  }finally{
   if(button)button.disabled=false;
  }

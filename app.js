@@ -1354,7 +1354,6 @@ function readJournalStore(name,fallback){
  try{const value=JSON.parse(localStorage.getItem(name)||'null');return value===null?fallback:value;}catch{return fallback;}
 }
 function writeJournalStore(name,value){try{localStorage.setItem(name,JSON.stringify(value));}catch(error){console.warn('Journal interaction could not be saved locally.',error);}}
-function getJournalLikes(){return readJournalStore('kn_journal_likes',[]);}
 function getJournalSaves(){return readJournalStore('kn_journal_saves',[]);}
 
 function farmToCupArticleMarkup(){
@@ -1470,17 +1469,63 @@ function farmToCupArticleMarkup(){
   </article>`;
 }
 
-// Shared guest comments. Like and Save remain local until their own database integration.
+// Shared Journal likes and guest comments. Save remains private in this browser.
+const journalLikeCache = Object.create(null);
+const journalLikeLoadState = Object.create(null);
+const journalLikeTogglePending = Object.create(null);
+let journalAnonymousUserPromise = null;
 const journalCommentsCache = Object.create(null);
 const journalCommentsLoadState = Object.create(null);
 
+async function getJournalLikeUser(createIfMissing=false){
+ const {data,error}=await supabaseClient.auth.getSession();
+ if(error)throw error;
+ if(data?.session?.user)return data.session.user;
+ if(!createIfMissing)return null;
+ if(!journalAnonymousUserPromise){
+  journalAnonymousUserPromise=(async()=>{
+   const {data:authData,error:authError}=await supabaseClient.auth.signInAnonymously();
+   if(authError)throw authError;
+   if(!authData?.user)throw new Error('Identitas pengunjung belum berhasil dibuat.');
+   return authData.user;
+  })().finally(()=>{journalAnonymousUserPromise=null;});
+ }
+ return journalAnonymousUserPromise;
+}
+
+async function loadJournalLikes(key){
+ journalLikeLoadState[key]='loading';
+ renderJournalSocial(key);
+ try{
+  const user=await getJournalLikeUser(false);
+  const [countResult,likeResult]=await Promise.all([
+   supabaseClient.rpc('get_article_like_count',{p_article_slug:key}),
+   user
+    ? supabaseClient.from('article_likes').select('article_slug').eq('user_id',user.id).eq('article_slug',key).maybeSingle()
+    : Promise.resolve({data:null,error:null})
+  ]);
+  if(countResult.error)throw countResult.error;
+  if(likeResult.error)throw likeResult.error;
+  journalLikeCache[key]={
+   count:Number(countResult.data||0),
+   liked:Boolean(likeResult.data)
+  };
+  journalLikeLoadState[key]='loaded';
+ }catch(error){
+  console.error('Could not load Journal likes:',error);
+  journalLikeLoadState[key]='error';
+ }
+ renderJournalSocial(key);
+}
+
 function journalEngagementMarkup(key){
- const likes=getJournalLikes();const saves=getJournalSaves();
+ const likeState=journalLikeCache[key]||{count:0,liked:false};
+ const saves=getJournalSaves();
  const count=Array.isArray(journalCommentsCache[key])?journalCommentsCache[key].length:0;
- const liked=likes.includes(key),saved=saves.includes(key);
+ const saved=saves.includes(key);
  return `<section class="journal-engagement" data-journal-social="${key}" aria-label="Article actions">
   <div class="journal-engagement-actions">
-   <button type="button" class="journal-social-btn ${liked?'is-active':''}" data-journal-action="like" data-journal-key="${key}" aria-pressed="${liked}"><span aria-hidden="true">${liked?'♥':'♡'}</span> Like <b data-journal-like-count="${key}">${liked?1:0}</b></button>
+   <button type="button" class="journal-social-btn ${likeState.liked?'is-active':''}" data-journal-action="like" data-journal-key="${key}" aria-pressed="${likeState.liked}"><span aria-hidden="true">${likeState.liked?'♥':'♡'}</span> Like <b data-journal-like-count="${key}">${likeState.count}</b></button>
    <button type="button" class="journal-social-btn" data-journal-action="comment" data-journal-key="${key}"><span aria-hidden="true">◯</span> Comment <b data-journal-comment-count="${key}">${count}</b></button>
    <button type="button" class="journal-social-btn ${saved?'is-active':''}" data-journal-action="save" data-journal-key="${key}" aria-pressed="${saved}"><span aria-hidden="true">${saved?'▣':'▱'}</span> ${saved?'Saved':'Save'}</button>
   </div>
@@ -1497,16 +1542,24 @@ function journalCommentsMarkup(key){
   <p class="journal-comment-submit-feedback" data-journal-submit-feedback="${key}" aria-live="polite"></p>
   </form>
   <div class="journal-comments-list" data-journal-comments-list="${key}" aria-live="polite"></div>
-  <p class="journal-storage-note">Komentar yang disetujui akan tampil untuk semua pembaca. Like dan Save masih tersimpan di browser ini.</p>
+  <p class="journal-storage-note">Like dibagikan kepada semua pembaca. Save tersimpan secara pribadi di browser ini.</p>
  </section>`;
 }
 function renderJournalSocial(key){
- const likes=getJournalLikes(),saves=getJournalSaves();
- const liked=likes.includes(key),saved=saves.includes(key);
+ const likeState=journalLikeCache[key]||{count:0,liked:false};
+ const saves=getJournalSaves();
+ const saved=saves.includes(key);
  const items=Array.isArray(journalCommentsCache[key])?journalCommentsCache[key]:[];
- document.querySelectorAll(`[data-journal-social="${key}"] [data-journal-action="like"]`).forEach(btn=>{btn.classList.toggle('is-active',liked);btn.setAttribute('aria-pressed',String(liked));const icon=btn.querySelector('span');if(icon)icon.textContent=liked?'♥':'♡';});
+ const likeLoading=journalLikeLoadState[key]==='loading';
+ const likeError=journalLikeLoadState[key]==='error';
+ document.querySelectorAll(`[data-journal-social="${key}"] [data-journal-action="like"]`).forEach(btn=>{
+  btn.classList.toggle('is-active',likeState.liked);
+  btn.setAttribute('aria-pressed',String(likeState.liked));
+  btn.disabled=likeLoading||likeError||Boolean(journalLikeTogglePending[key]);
+  const icon=btn.querySelector('span');if(icon)icon.textContent=likeState.liked?'♥':'♡';
+ });
  document.querySelectorAll(`[data-journal-social="${key}"] [data-journal-action="save"]`).forEach(btn=>{btn.classList.toggle('is-active',saved);btn.setAttribute('aria-pressed',String(saved));const icon=btn.querySelector('span');if(icon)icon.textContent=saved?'▣':'▱';const label=Array.from(btn.childNodes).find(n=>n.nodeType===Node.TEXT_NODE);if(label)label.textContent=saved?' Saved':' Save';});
- document.querySelectorAll(`[data-journal-like-count="${key}"]`).forEach(el=>el.textContent=liked?'1':'0');
+ document.querySelectorAll(`[data-journal-like-count="${key}"]`).forEach(el=>el.textContent=likeLoading?'…':likeError?'—':String(likeState.count));
  document.querySelectorAll(`[data-journal-comment-count="${key}"]`).forEach(el=>el.textContent=String(items.length));
  const list=document.querySelector(`[data-journal-comments-list="${key}"]`);
  if(list){
@@ -1552,11 +1605,34 @@ function attachJournalEngagement(key){
   else article.insertAdjacentHTML('beforeend',journalCommentsMarkup(key));
  }
  renderJournalSocial(key);
+ loadJournalLikes(key);
  loadJournalComments(key);
 }
-function toggleJournalLike(key){
- const likes=getJournalLikes();const index=likes.indexOf(key);if(index>=0)likes.splice(index,1);else likes.push(key);writeJournalStore('kn_journal_likes',likes);renderJournalSocial(key);
- const feedback=document.querySelector(`[data-journal-feedback="${key}"]`);if(feedback)feedback.textContent=likes.includes(key)?'Terima kasih sudah menyukai artikel ini.':'Like dibatalkan.';
+async function toggleJournalLike(key){
+ if(journalLikeTogglePending[key])return;
+ journalLikeTogglePending[key]=true;
+ renderJournalSocial(key);
+ const feedback=document.querySelector(`[data-journal-feedback="${key}"]`);
+ try{
+  const user=await getJournalLikeUser(true);
+  const currentlyLiked=Boolean(journalLikeCache[key]?.liked);
+  if(currentlyLiked){
+   const {error}=await supabaseClient.from('article_likes').delete().eq('user_id',user.id).eq('article_slug',key);
+   if(error)throw error;
+   if(feedback)feedback.textContent='Like dibatalkan.';
+  }else{
+   const {error}=await supabaseClient.from('article_likes').insert({user_id:user.id,article_slug:key});
+   if(error&&error.code!=='23505')throw error;
+   if(feedback)feedback.textContent='Terima kasih sudah menyukai artikel ini.';
+  }
+  await loadJournalLikes(key);
+ }catch(error){
+  console.error('Could not update Journal like:',error);
+  if(feedback)feedback.textContent=`Like belum dapat disimpan: ${error?.message||'Periksa koneksi dan coba lagi.'}`;
+ }finally{
+  delete journalLikeTogglePending[key];
+  renderJournalSocial(key);
+ }
 }
 function toggleJournalSave(key){
  const saves=getJournalSaves();const index=saves.indexOf(key);if(index>=0)saves.splice(index,1);else saves.push(key);writeJournalStore('kn_journal_saves',saves);renderJournalSocial(key);
@@ -2017,13 +2093,13 @@ document.addEventListener("click",function(e){
 });
 
 
-// Journal social interactions — local-browser prototype until a shared API/database is connected.
-document.addEventListener('click',function(e){
+// Journal social interactions — Likes are shared through Supabase; Saves remain private locally.
+document.addEventListener('click',async function(e){
  const btn=e.target.closest('[data-journal-action]');if(!btn)return;
  e.preventDefault();e.stopPropagation();
  const key=btn.dataset.journalKey;if(!key)return;
  const action=btn.dataset.journalAction;
- if(action==='like'){toggleJournalLike(key);return;}
+ if(action==='like'){await toggleJournalLike(key);return;}
  if(action==='save'){toggleJournalSave(key);return;}
  if(action==='comment'){
   const section=document.getElementById(`journal-comments-${key}`);

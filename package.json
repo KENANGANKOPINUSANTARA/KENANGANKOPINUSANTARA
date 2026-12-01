@@ -1,0 +1,19 @@
+{
+  "name": "kenangan-kopi-nusantara",
+  "version": "1.0.0",
+  "description": "Kenangan Kopi Nusantara - Brewing Indonesia's Finest Coffee",
+  "main": "index.html",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "coffee",
+    "indonesia",
+    "nusantara"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@vercel/analytics": "^1.1.1"
+  }
+}

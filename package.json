@@ -1,0 +1,20 @@
+{
+  "name": "kenangan-kopi-nusantara",
+  "version": "1.0.0",
+  "description": "KENANGAN KOPI NUSANTARA — Brewing Indonesia's Finest Coffee",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "keywords": [
+    "coffee",
+    "indonesia",
+    "nusantara"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@vercel/analytics": "^1.4.1"
+  }
+}
